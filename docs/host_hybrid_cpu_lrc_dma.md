@@ -28,7 +28,7 @@ retained. Host hybrid admission uses this implementation when the cache policy
 is enabled.
 
 Graph CPU submission polls an ordered D2H sequence and starts the C++
-dispatcher with the CPU backend. The installed kt-kernel must expose the
+dispatcher with the CPU backend. The installed cpu-moe-compute must expose the
 native dispatch ABI and pinned input/output buffers. Mapped combine and
 value-based `ExternalEvent` support remain required.
 
@@ -57,7 +57,7 @@ export PYTHONPATH="$PWD/csrc/lrc_policy${PYTHONPATH:+:$PYTHONPATH}"
 
 ### CPU and NUMA affinity
 
-CPU MoE startup requires a kt-kernel build that exports
+CPU MoE startup requires a cpu-moe-compute build that exports
 `available_worker_pool_cpus` and accepts explicit placement in
 `WorkerPoolConfig.subpool_cpus`. Before loading weights, the CPU MoE worker
 resolves the bound NPU's physical device ID, reads `npu-smi info -t topo`,
@@ -91,7 +91,7 @@ CPU MoE requires DeepSeek V4 routed experts with W4A8 MXFP4 weights,
 SwiGLU clamp 10, and routing weights applied to expert outputs.
 Before capture, the worker also budgets native demand and prefetch channels.
 
-Use vLLM 0.30.0 and the matching kt-kernel build with `NZMOE` and the
+Use vLLM 0.30.0 and the matching cpu-moe-compute build with `NZMOE` and the
 affinity preflight export above. `cpu_moe.enabled=true` attaches the shared
 NZ backend to every eligible MoE layer and requires one NUMA pool. Place the
 shared weight buffers and compute pool on the same NUMA node.
@@ -101,7 +101,7 @@ into a 64 KiB-aligned, ACL-registered host buffer that the NPU reads directly.
 ARM eager execution also combines from registered host storage.
 
 The offload manager converts expert weights and scales during model loading
-and owns those buffers. It passes the four finalized fields to kt-kernel's
+and owns those buffers. It passes the four finalized fields to cpu-moe-compute's
 `NZMOE`. Native registration verifies that the CPU backend and DMA use the
 same addresses. Graph replay submits CPU work and weight DMA through C++ and
 signals each completion on its own stream.
@@ -115,7 +115,7 @@ signals each completion on its own stream.
 3. The input poller observes that sequence. CPU admission updates C++ LRC once,
    chooses which missing experts to upload, and protects all current routed
    resident experts from eviction. Free slots are used before cold victims.
-4. The planner masks kt-kernel's pinned inputs to the remaining CPU routes and
+4. The planner masks cpu-moe-compute's pinned inputs to the remaining CPU routes and
    enqueues a weight request. CPU compute is independently enqueued on the
    existing submit worker; that worker never waits for weight DMA.
 5. The DMA worker uploads selected experts and quantization attributes, writes

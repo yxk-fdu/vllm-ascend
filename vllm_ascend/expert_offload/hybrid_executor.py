@@ -255,7 +255,7 @@ def begin_hybrid_routes(
         raise ValueError(f"CPU expert backend max_num_tokens must be positive; got {backend_max_tokens}")
     if hidden_states.shape[0] > backend_max_tokens or topk_ids.shape[0] > backend_max_tokens:
         if getattr(executor.backend, "_host_transfer", None) is not None:
-            from vllm_ascend.expert_offload.cpu_backend.kt_kernel_backend import _graph_capture_active
+            from vllm_ascend.expert_offload.cpu_backend.expert_backend import _graph_capture_active
             if _graph_capture_active():
                 raise ValueError(
                     f"Graph batch exceeds CPU MoE capacity at model layer {executor.layer_idx}: "

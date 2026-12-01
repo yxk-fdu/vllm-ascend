@@ -19,7 +19,7 @@ def startup(monkeypatch):
         _nz_cpu_layout_ready=False,
         _nz_cpu_layout_verified={0, 1},
     )
-    monkeypatch.setitem(sys.modules, "kt_kernel.utils.nz_mxfp4", SimpleNamespace(NZWeights=lambda *args: args))
+    monkeypatch.setitem(sys.modules, "cpu_moe_compute.execution.nz_experts", SimpleNamespace(NZWeights=lambda *args: args))
     attached = []
     monkeypatch.setattr(wiring, "maybe_attach_cpu_expert_backend", lambda **kwargs: attached.append(kwargs))
     for layer, model_idx in zip(layers, (3, 17)):

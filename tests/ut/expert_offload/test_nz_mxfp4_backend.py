@@ -3,13 +3,13 @@ import pytest
 import sys
 import types
 import torch
-from vllm_ascend.expert_offload.cpu_backend.kt_kernel_backend import KtKernelBackendConfig, KtKernelCPUExpertBackend
+from vllm_ascend.expert_offload.cpu_backend.expert_backend import CpuExpertConfig, CpuExpertBackend
 
 
 def test_nz_requires_shared_weights():
-    config = KtKernelBackendConfig(0, 3, 3, 256, 256)
+    config = CpuExpertConfig(0, 3, 3, 256, 256)
     with pytest.raises(RuntimeError, match="borrow finalized DMA source owners"):
-        KtKernelCPUExpertBackend(config)
+        CpuExpertBackend(config)
 
 
 def test_nz_owner_is_forwarded_without_copy(monkeypatch):
@@ -23,8 +23,8 @@ def test_nz_owner_is_forwarded_without_copy(monkeypatch):
         calls.append(kwargs)
         return object()
 
-    config = KtKernelBackendConfig(0, 3, 3, 256, 256)
-    backend = KtKernelCPUExpertBackend(config, native_weights=owner, wrapper_factory=factory)
+    config = CpuExpertConfig(0, 3, 3, 256, 256)
+    backend = CpuExpertBackend(config, native_weights=owner, wrapper_factory=factory)
     with pytest.raises(RuntimeError, match="transfer planner"):
         backend.submit(layer_idx=0, hidden_states=torch.zeros(1, 256),
                        topk_ids=torch.tensor([[0, 1, 2]]), topk_weights=torch.ones(1, 3))
@@ -33,22 +33,22 @@ def test_nz_owner_is_forwarded_without_copy(monkeypatch):
 
 def test_nz_rejects_unsupported_numa_split():
     with pytest.raises(ValueError, match="one NUMA"):
-        KtKernelBackendConfig(0, 3, 3, 256, 256, threadpool_count=2)
+        CpuExpertConfig(0, 3, 3, 256, 256, threadpool_count=2)
 
 
 def test_graph_registration_retains_warmup_buffers_across_sizes(monkeypatch):
-    from vllm_ascend.expert_offload.cpu_backend import kt_kernel_backend as module
+    from vllm_ascend.expert_offload.cpu_backend import expert_backend as module
 
     warmup4 = (object(),)
     warmup1 = (object(),)
     buffers = types.SimpleNamespace(temp_bs=4, temp_buffer=warmup4,
                                     capture_buffers={})
-    fake = types.ModuleType("kt_kernel.experts_base")
-    fake.KExpertsCPUBuffer = buffers
-    monkeypatch.setitem(sys.modules, "kt_kernel.experts_base", fake)
+    fake = types.ModuleType("cpu_moe_compute.execution.buffers")
+    fake.ExpertBuffers = buffers
+    monkeypatch.setitem(sys.modules, "cpu_moe_compute.execution.buffers", fake)
     monkeypatch.setattr(module, "_GRAPH_PINNED_BATCH_SIZES", set())
     monkeypatch.setattr(module, "_GRAPH_BATCH_SIGNATURES", {})
-    backend = object.__new__(KtKernelCPUExpertBackend)
+    backend = object.__new__(CpuExpertBackend)
     backend.config = types.SimpleNamespace(top_k=3)
     backend._wrapper = types.SimpleNamespace(set_capture_batch_sizes=lambda sizes: None)
     backend._pin_graph_batch_size(torch.empty(4, 256))

@@ -44,8 +44,8 @@ def test_cpu_microbenchmark_runs_single_and_repeated_routes(monkeypatch):
         calls.append(tokens)
         clock += 100_000 if tokens == 1 else 120_000
 
-    fake_kt = SimpleNamespace(kt_kernel_ext=SimpleNamespace(moe=SimpleNamespace(NZMOE=Probe)))
-    monkeypatch.setitem(sys.modules, "kt_kernel", fake_kt)
+    fake_backend = SimpleNamespace(_kernels=SimpleNamespace(moe=SimpleNamespace(NZMOE=Probe)))
+    monkeypatch.setitem(sys.modules, "cpu_moe_compute", fake_backend)
     monkeypatch.setattr(calibration, "torch", UnpinnedTorch())
     monkeypatch.setattr(calibration, "perf_counter_ns", lambda: clock)
     backend = SimpleNamespace(
@@ -107,12 +107,12 @@ def test_duplicate_and_independent_routes_have_different_costs():
 
 def test_planner_attachments_reuse_only_matching_measured_costs(monkeypatch):
     from vllm_ascend.expert_offload import host_transfer
-    from vllm_ascend.expert_offload.cpu_backend import kt_kernel_backend
+    from vllm_ascend.expert_offload.cpu_backend import expert_backend
 
     make_planner = Mock()
     monkeypatch.setitem(sys.modules, "_vllm_ascend_lrc", SimpleNamespace(NativeHostPlanner=make_planner))
     capturing = False
-    monkeypatch.setattr(kt_kernel_backend, "_graph_capture_active", lambda: capturing)
+    monkeypatch.setattr(expert_backend, "_graph_capture_active", lambda: capturing)
     measure = Mock(side_effect=[calibration.CpuMoeCosts(8000, 12000, 50000),
                                 calibration.CpuMoeCosts(15000, 21000, 90000)])
     monkeypatch.setattr(calibration, "calibrate_cpu_moe", measure)
@@ -123,7 +123,7 @@ def test_planner_attachments_reuse_only_matching_measured_costs(monkeypatch):
         moe_layers=layers, _prepared_expert_h2d=plans, _cpu_moe_costs={},
         _prepare_expert_h2d_layer=lambda *_: None, _get_h2d_transport=object,
         _expert_dma_stream=object(), num_total_experts=4, num_device_experts_for_layer=lambda _: 2,
-        cache_policy=None, offload_config=SimpleNamespace(cpu_moe=SimpleNamespace(
+        cache_policy=None, offload_config=SimpleNamespace(expert_prefetch_enabled=False, cpu_moe=SimpleNamespace(
             startup_affinity=SimpleNamespace(dma_cpu=1), balance_max_transfers=2, balance_npu_fixed_us=0)),
     )
 

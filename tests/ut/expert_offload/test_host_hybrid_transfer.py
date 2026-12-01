@@ -101,7 +101,7 @@ def test_cpp_lrc_matches_python_over_repeated_plans():
 
 
 def test_graph_capture_defers_planning_and_keeps_weight_output_waits_separate(monkeypatch):
-    from vllm_ascend.expert_offload.cpu_backend import kt_kernel_backend as kt
+    from vllm_ascend.expert_offload.cpu_backend import expert_backend
     from vllm_ascend.expert_offload.cpu_backend import poll_submission
 
     operations, contexts = [], []
@@ -125,8 +125,8 @@ def test_graph_capture_defers_planning_and_keeps_weight_output_waits_separate(mo
     main, inputs = Stream(), Stream()
     monkeypatch.setattr(torch, "npu", SimpleNamespace(Event=Event, stream=lambda _: nullcontext()), raising=False)
     monkeypatch.setitem(sys.modules, "torch_npu", SimpleNamespace(npu=SimpleNamespace(ExternalEvent=Event)))
-    monkeypatch.setattr(kt, "_current_stream", lambda _: main)
-    monkeypatch.setattr(kt, "_shared_cpu_graph_stream", lambda _: inputs)
+    monkeypatch.setattr(expert_backend, "_current_stream", lambda _: main)
+    monkeypatch.setattr(expert_backend, "_shared_cpu_graph_stream", lambda _: inputs)
 
     def context():
         ready = Event()
@@ -142,7 +142,7 @@ def test_graph_capture_defers_planning_and_keeps_weight_output_waits_separate(mo
         return torch.zeros_like(hidden)
 
     monkeypatch.setattr(poll_submission, "record_submission", publish)
-    backend = kt.KtKernelCPUExpertBackend.__new__(kt.KtKernelCPUExpertBackend)
+    backend = expert_backend.CpuExpertBackend.__new__(expert_backend.CpuExpertBackend)
     backend._require_graph_methods = lambda: None
     backend._pin_graph_batch_size = lambda _: None
     backend._poll_sequence_slots = []
@@ -170,9 +170,9 @@ def test_graph_capture_defers_planning_and_keeps_weight_output_waits_separate(mo
 
 
 def test_graph_without_poll_library_fails_before_recording_work():
-    from vllm_ascend.expert_offload.cpu_backend.kt_kernel_backend import KtKernelCPUExpertBackend
+    from vllm_ascend.expert_offload.cpu_backend.expert_backend import CpuExpertBackend
 
-    backend = KtKernelCPUExpertBackend.__new__(KtKernelCPUExpertBackend)
+    backend = CpuExpertBackend.__new__(CpuExpertBackend)
     backend._require_graph_methods = lambda: None
     with pytest.raises(RuntimeError, match="requires the shared NZ native dispatcher"):
         backend._submit_graph(None, None, None)
@@ -180,7 +180,7 @@ def test_graph_without_poll_library_fails_before_recording_work():
 
 def test_eager_submit_reuses_channel_and_only_publishes_active_rows(monkeypatch):
     from vllm_ascend.expert_offload import native_prefetch
-    from vllm_ascend.expert_offload.cpu_backend import kt_kernel_backend as kt, native_submission, poll_submission
+    from vllm_ascend.expert_offload.cpu_backend import expert_backend, native_submission, poll_submission
 
     operations = []
 
@@ -215,13 +215,13 @@ def test_eager_submit_reuses_channel_and_only_publishes_active_rows(monkeypatch)
     plan = SimpleNamespace(fields=[(None, None, None, name) for name in fields],
                            native_dma_table=lambda: ([1, 2, 3, 4], None, None, None, None))
     worker._dma_layers = {(id(manager), 0): (0, plan)}
-    monkeypatch.setitem(sys.modules, "kt_kernel", SimpleNamespace(
-        kt_kernel_ext=SimpleNamespace(native_cpu_handle=lambda _: 1)))
+    monkeypatch.setitem(sys.modules, "cpu_moe_compute", SimpleNamespace(
+        _kernels=SimpleNamespace(native_cpu_handle=lambda _: 1)))
     monkeypatch.setattr(poll_submission, "_WORKER", worker)
-    monkeypatch.setattr(kt, "_graph_capture_active", lambda: False)
+    monkeypatch.setattr(expert_backend, "_graph_capture_active", lambda: False)
     stream = Mock()
-    monkeypatch.setattr(kt, "_current_stream", lambda _: stream)
-    backend = kt.KtKernelCPUExpertBackend.__new__(kt.KtKernelCPUExpertBackend)
+    monkeypatch.setattr(expert_backend, "_current_stream", lambda _: stream)
+    backend = expert_backend.CpuExpertBackend.__new__(expert_backend.CpuExpertBackend)
     backend.config = SimpleNamespace(max_num_tokens=4, hidden_size=3, top_k=2, layer_idx=0)
     backend._in_flight = backend._eager_submission = None
     backend._wrapper = SimpleNamespace(cpu_infer=1,

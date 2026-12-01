@@ -102,11 +102,11 @@ def _reserve_near_npu(inherited, cores, inventory, local_cpus, manual, minimum_c
 
 
 def plan_cpu_moe_affinity(config, *, resolve_physical_npu=None) -> CpuMoeAffinity:
-    from kt_kernel import kt_kernel_ext
+    from cpu_moe_compute import _kernels
 
-    inventory_for_nodes = getattr(kt_kernel_ext, "available_worker_pool_cpus", None)
+    inventory_for_nodes = getattr(_kernels, "available_worker_pool_cpus", None)
     if inventory_for_nodes is None:
-        raise RuntimeError("Rebuild kt-kernel with CPU MoE automatic affinity support")
+        raise RuntimeError("Rebuild cpu-moe-compute with CPU MoE automatic affinity support")
     if config.threadpool_count != 1:
         raise ValueError("Shared NZ CPU requires one NUMA pool")
 

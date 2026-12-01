@@ -81,9 +81,9 @@ prefer fewer transfers when costs tie.
 
 ## Build and configuration
 
-The matching kt-kernel must export `native_dispatch_api()` and
-`native_cpu_handle()`. `kt_dispatch_api.h` defines the versioned C interface;
-the functions must be compiled into kt-kernel itself so no private class
+The matching cpu-moe-compute must export `native_dispatch_api()` and
+`native_cpu_handle()`. `cpu_moe_dispatch_api.h` defines the versioned C interface;
+the functions must be compiled into cpu-moe-compute itself so no private class
 layout or hidden C++ symbol is guessed across extensions. Keep the existing
 mathematical kernel objects unchanged when adding this interface.
 
@@ -97,11 +97,11 @@ python -m pip install -e ./csrc/lrc_policy --no-build-isolation --no-deps
 
 The value-wait bridge links Torch NPU and CANN; the CPU-only LRC build
 remains independent of those libraries. Build it in the same Python/Torch NPU
-environment as the service. Third-party kt-kernel sources and binaries are not
+environment as the service. Third-party cpu-moe-compute sources and binaries are not
 vendor-copied here: its versioned API exports above remain a prerequisite.
 
 This implementation requires Linux, coherent pinned host input memory, the
-value-based Torch NPU external-event API and the matching kt-kernel build.
+value-based Torch NPU external-event API and the matching cpu-moe-compute build.
 The shared NZ graph path on AArch64 uses an aligned ACL-registered host
 result buffer for direct AIV reads. It was validated on Ascend 950DT with
 CANN 9.2.1.

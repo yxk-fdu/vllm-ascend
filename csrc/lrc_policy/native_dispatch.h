@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
-#include "kt_dispatch_api.h"
+#include "cpu_moe_dispatch_api.h"
 #include "native_dma.h"
 #include <array>
 #include <atomic>
@@ -238,7 +238,7 @@ private:
   };
   struct Completion { Channel* channel; uint64_t task; };
   using WeightJob = std::pair<unsigned, std::vector<std::pair<Id, Id>>>;
-  const KtDispatchApi* api_ = nullptr;
+  const CpuMoeDispatchApi* api_ = nullptr;
   std::array<std::unique_ptr<Channel>, kMaxChannels> channels_;
   std::atomic<unsigned> count_{0};
   std::atomic<bool> alive_{true};
@@ -471,10 +471,11 @@ private:
 #if !defined(__x86_64__) && !defined(__aarch64__)
     throw std::runtime_error("Native NPU-to-CPU dispatch requires x86-64 or AArch64");
 #endif
-    if (api.is_none()) throw std::invalid_argument("CPU MoE requires the kt-kernel dispatch API");
-    api_ = static_cast<const KtDispatchApi*>(api.cast<py::capsule>().get_pointer());
+    if (!PyCapsule_IsValid(api.ptr(), kCpuMoeDispatchCapsule))
+      throw std::invalid_argument("Expected cpu_moe_compute native dispatch capsule");
+    api_ = static_cast<const CpuMoeDispatchApi*>(PyCapsule_GetPointer(api.ptr(), kCpuMoeDispatchCapsule));
     if (!api_ || api_->version != 1 || !api_->submit || !api_->sync || !api_->begin || !api_->context || !api_->mark)
-      throw std::invalid_argument("kt-kernel native dispatch API mismatch");
+      throw std::invalid_argument("cpu-moe-compute native dispatch API mismatch");
     acl_lib_ = dlopen("libascendcl.so", RTLD_NOW | RTLD_LOCAL);
     if (!acl_lib_) throw std::runtime_error("Cannot load libascendcl.so");
     auto get = reinterpret_cast<int (*)(void**)>(dlsym(acl_lib_, "aclrtGetCurrentContext"));

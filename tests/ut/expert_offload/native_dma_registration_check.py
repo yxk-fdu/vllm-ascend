@@ -18,12 +18,12 @@ class Event:
  def __init__(self):self.buffer=torch.zeros(1,dtype=torch.int64);self.npu_event=self.buffer.data_ptr()
 torch.npu=NS(synchronize=lambda *args:None)
 sys.modules['torch_npu']=NS(npu=NS(SyncLaunchStream=Stream))
-kt=types.ModuleType('kt_kernel');kt.kt_kernel_ext=NS(native_dispatch_api=fixture.api,native_cpu_handle=lambda _:1)
-sys.modules['kt_kernel']=kt
+backend=types.ModuleType('cpu_moe_compute');backend._kernels=NS(native_dispatch_api=fixture.api,native_cpu_handle=lambda _:1)
+sys.modules['cpu_moe_compute']=backend
 class Buffers:
  buffer_depth=1
  get_buffer=None
-module=types.ModuleType('kt_kernel.experts_base');module.KExpertsCPUBuffer=Buffers;sys.modules[module.__name__]=module
+module=types.ModuleType('cpu_moe_compute.execution.buffers');module.ExpertBuffers=Buffers;sys.modules[module.__name__]=module
 spec=importlib.util.spec_from_file_location('tested_native_submission',root/'vllm_ascend/expert_offload/cpu_backend/native_submission.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 worker=module.NativePollWorker(0,poll,completion);manager=NS(_prepared_expert_h2d={},_expert_dma_stream=Stream());owners=[]

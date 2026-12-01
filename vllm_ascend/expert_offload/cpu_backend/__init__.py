@@ -1,5 +1,5 @@
 """Concrete CPU routed-expert backends."""
 
-from .kt_kernel_backend import KtKernelBackendConfig, KtKernelCPUExpertBackend
+from .expert_backend import CpuExpertConfig, CpuExpertBackend
 
-__all__ = ["KtKernelBackendConfig", "KtKernelCPUExpertBackend"]
+__all__ = ["CpuExpertConfig", "CpuExpertBackend"]

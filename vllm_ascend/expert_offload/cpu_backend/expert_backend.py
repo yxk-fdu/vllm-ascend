@@ -1,4 +1,4 @@
-"""kt-kernel shared NZ backend for CPU routed experts.
+"""cpu-moe-compute shared NZ backend for CPU routed experts.
 
 This adapter reuses ktransformers' pinned buffers, CPUInfer worker pool, and
 shared NZ MoE implementation.  Two execution modes are supported:
@@ -27,7 +27,7 @@ import torch
 
 
 @dataclass(frozen=True, slots=True)
-class KtKernelBackendConfig:
+class CpuExpertConfig:
     """Immutable construction parameters for one CPU MoE layer."""
 
     layer_idx: int
@@ -72,17 +72,17 @@ class KtKernelBackendConfig:
 
 # Batch sizes whose pinned buffers a captured graph has already baked in.
 #
-# ``KExpertsCPUBuffer`` keeps a strong reference only to buffers registered
+# ``ExpertBuffers`` keeps a strong reference only to buffers registered
 # through ``set_capture_batch_sizes``; every other batch size lives in a
 # single-slot temp buffer that a later call at a different batch size replaces.
 # A captured graph has the pinned *addresses* baked in, so dropping that
 # reference would leave replay writing into freed host memory -- a corruption
 # that shows up as garbage output, not as an error.  Module-level because the
-# cache it protects (``KExpertsCPUBuffer.capture_buffers``) is class-level and
+# cache it protects (``ExpertBuffers.capture_buffers``) is class-level and
 # therefore process-wide.
 _GRAPH_PINNED_BATCH_SIZES: set[int] = set()
 
-# The kt-kernel cache is keyed only by token count. Keep the shape contract
+# The cpu-moe-compute cache is keyed only by token count. Keep the shape contract
 # beside the process-wide batch registry so incompatible wrappers cannot
 # silently reuse a captured buffer with the wrong shape or dtype.
 _GRAPH_BATCH_SIGNATURES: dict[int, tuple[int, int, torch.dtype, str, int | None]] = {}
@@ -108,7 +108,7 @@ def _shared_cpu_graph_stream(device: torch.device):
 
 
 # Methods the wrapper must expose for the graph path.  Checked when a capture
-# first asks for them rather than at construction, so an older kt-kernel build
+# first asks for them rather than at construction, so an older cpu-moe-compute build
 # keeps working for eager decode.
 _GRAPH_REQUIRED_METHODS = (
     "copy_inputs_to_cpu_buffers",
@@ -151,16 +151,16 @@ def _current_stream(device: torch.device):
     if device.type == "cuda":
         return torch.cuda.current_stream(device)
     raise TypeError(
-        "kt-kernel hybrid execution expects NPU or CUDA input; "
+        "cpu-moe-compute hybrid execution expects NPU or CUDA input; "
         f"got device={device}")
 
 
-class _KtKernelGraphExpertTask:
+class _CpuExpertTask:
     """Join polled CPU work at the weight and output consumers on the NPU stream."""
 
     host_mapped_result = True
 
-    def __init__(self, backend: "KtKernelCPUExpertBackend",
+    def __init__(self, backend: "CpuExpertBackend",
                  hidden_states: torch.Tensor, stream, output_ready,
                  result: torch.Tensor, inputs_ready, context,
                  input_published_event=None) -> None:
@@ -209,18 +209,18 @@ class _KtKernelGraphExpertTask:
             raise self._error
         if self._result is None:
             raise RuntimeError(
-                "kt-kernel graph task completed without an output tensor")
+                "cpu-moe-compute graph task completed without an output tensor")
         return self._result
 
 
 def _default_wrapper_factory(native_weights, **kwargs: Any) -> Any:
-    from kt_kernel.utils.nz_mxfp4 import NZMoEWrapper
+    from cpu_moe_compute.execution.nz_experts import NZMoEWrapper
 
     return NZMoEWrapper(native_weights=native_weights, **kwargs)
 
 
-class KtKernelCPUExpertBackend:
-    """Adapt the kt-kernel shared NZ wrapper to vLLM-Ascend.
+class CpuExpertBackend:
+    """Adapt the cpu-moe-compute shared NZ wrapper to vLLM-Ascend.
 
     The host planner masks CPU routes in pinned storage and publishes the
     updated slot mapping for the NPU expert operator after DMA completes.
@@ -228,15 +228,15 @@ class KtKernelCPUExpertBackend:
 
     def __init__(
         self,
-        config: KtKernelBackendConfig,
+        config: CpuExpertConfig,
         *,
         wrapper_factory: Callable[..., Any] = _default_wrapper_factory,
         native_weights=None,
     ) -> None:
         self.config = config
-        self._in_flight: _KtKernelGraphExpertTask | None = None
+        self._in_flight: _CpuExpertTask | None = None
         self._graph_methods_checked = False
-        self._graph_tasks: list[_KtKernelGraphExpertTask] = []
+        self._graph_tasks: list[_CpuExpertTask] = []
         # Set by ``_submit_graph`` at capture and read by the join half, which
         # has no task object of its own to carry the timestamp.
 
@@ -264,7 +264,7 @@ class KtKernelCPUExpertBackend:
 
     @property
     def max_num_tokens(self) -> int:
-        """Capacity of kt-kernel's per-layer pinned token buffers."""
+        """Capacity of cpu-moe-compute's per-layer pinned token buffers."""
         return self.config.max_num_tokens
 
     def submit(
@@ -281,7 +281,7 @@ class KtKernelCPUExpertBackend:
                 f"got submit for layer {layer_idx}")
         if self._in_flight is not None:
             raise RuntimeError(
-                "kt-kernel backend received overlapping work for one layer; "
+                "cpu-moe-compute backend received overlapping work for one layer; "
                 "wait for the previous task before reusing its pinned buffers")
         if topk_ids.shape != topk_weights.shape:
             raise ValueError("topk ids and weights must have identical shapes")
@@ -297,7 +297,7 @@ class KtKernelCPUExpertBackend:
                 f"routes={topk_ids.shape[0]}, hidden={num_tokens}")
         if num_tokens > self.config.max_num_tokens:
             raise ValueError(
-                f"token count {num_tokens} exceeds configured kt-kernel buffer "
+                f"token count {num_tokens} exceeds configured cpu-moe-compute buffer "
                 f"capacity {self.config.max_num_tokens}")
         if hidden_states.shape[-1] != self.config.hidden_size:
             raise ValueError(
@@ -338,7 +338,7 @@ class KtKernelCPUExpertBackend:
             self._eager_submission = EagerSubmission(_WORKER, self, hidden_states, stream)
         site = self._eager_submission
         result = site.publish(stream, hidden_states, topk_ids, topk_weights)
-        task = _KtKernelGraphExpertTask(self, hidden_states, stream, site.output_ready, result, None, site)
+        task = _CpuExpertTask(self, hidden_states, stream, site.output_ready, result, None, site)
         self._in_flight = task
         return task
 
@@ -347,7 +347,7 @@ class KtKernelCPUExpertBackend:
         hidden_states: torch.Tensor,
         topk_ids: torch.Tensor,
         topk_weights: torch.Tensor,
-    ) -> _KtKernelGraphExpertTask:
+    ) -> _CpuExpertTask:
         """Record this layer's CPU MoE into the graph being captured.
 
         The device publishes a new input sequence on each replay.
@@ -392,7 +392,7 @@ class KtKernelCPUExpertBackend:
             # completion only signals readiness; the compute-stream combine
             # kernel reads the mapped host result directly.
             cpu_stream.record_event(input_published_event)
-        task = _KtKernelGraphExpertTask(
+        task = _CpuExpertTask(
             self, hidden_states, stream, output_ready, result, inputs_ready, context,
             input_published_event=input_published_event)
         self._in_flight = task
@@ -403,7 +403,7 @@ class KtKernelCPUExpertBackend:
         """Register this batch size so its pinned buffers are never freed.
 
         Must run *before* the D2H, because registration only makes
-        ``KExpertsCPUBuffer.get_buffer`` store the tuple it hands out -- the
+        ``ExpertBuffers.get_buffer`` store the tuple it hands out -- the
         buffer the D2H writes into has to be the one that gets cached.
         """
         batch_size = int(
@@ -426,14 +426,14 @@ class KtKernelCPUExpertBackend:
         # get_buffer() returns that allocation before checking capture_bs, so
         # registration alone does not retain it. Keep the exact D2H/H2D storage
         # alive across later captures and make callbacks retrieve the same tuple.
-        from kt_kernel.experts_base import KExpertsCPUBuffer
+        from cpu_moe_compute.execution.buffers import ExpertBuffers
 
-        if (KExpertsCPUBuffer.temp_bs == batch_size
-                and batch_size not in KExpertsCPUBuffer.capture_buffers):
-            KExpertsCPUBuffer.capture_buffers[batch_size] = KExpertsCPUBuffer.temp_buffer
+        if (ExpertBuffers.temp_bs == batch_size
+                and batch_size not in ExpertBuffers.capture_buffers):
+            ExpertBuffers.capture_buffers[batch_size] = ExpertBuffers.temp_buffer
 
     def _require_graph_methods(self) -> None:
-        """Fail loudly if this kt-kernel build cannot support graph capture."""
+        """Fail loudly if this cpu-moe-compute build cannot support graph capture."""
         if self._graph_methods_checked:
             return
         missing = [
@@ -442,16 +442,16 @@ class KtKernelCPUExpertBackend:
         ]
         if missing:
             raise TypeError(
-                "kt-kernel wrapper cannot run the CPU MoE inside a graph; "
+                "cpu-moe-compute wrapper cannot run the CPU MoE inside a graph; "
                 "missing methods: " + ", ".join(missing)
-                + ". Rebuild kt-kernel with pinned-buffer graph support, "
+                + ". Rebuild cpu-moe-compute with pinned-buffer graph support, "
                 "or run this configuration with --enforce-eager.")
         self._graph_methods_checked = True
 
     def _task_finished(
-            self, task: "_KtKernelGraphExpertTask") -> None:
+            self, task: "_CpuExpertTask") -> None:
         if self._in_flight is task:
             self._in_flight = None
 
 
-__all__ = ["KtKernelBackendConfig", "KtKernelCPUExpertBackend"]
+__all__ = ["CpuExpertConfig", "CpuExpertBackend"]

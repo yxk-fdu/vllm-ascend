@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 import torch
-from kt_kernel.utils.nz_mxfp4 import NZWeights
+from cpu_moe_compute.execution.nz_experts import NZWeights
 
 
 class SharedNZOwnerTests(unittest.TestCase):

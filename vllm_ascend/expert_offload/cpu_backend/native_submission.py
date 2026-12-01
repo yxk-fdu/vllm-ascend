@@ -20,9 +20,9 @@ class NativePollWorker:
     def __init__(self, device, poll_cpu=None, completion_cpu=None):
         from _vllm_ascend_lrc import NativeCpuDispatcher
 
-        from kt_kernel import kt_kernel_ext
+        from cpu_moe_compute import _kernels
 
-        api = kt_kernel_ext.native_dispatch_api()
+        api = _kernels.native_dispatch_api()
         self.device = device
         self._arm_host = platform.machine() == "aarch64"
         self.stream = torch_npu.npu.SyncLaunchStream(device=device)
@@ -69,14 +69,14 @@ class NativePollWorker:
         return index
 
     def register(self, backend, hidden, ready, hostflag, context):
-        from kt_kernel.experts_base import KExpertsCPUBuffer
+        from cpu_moe_compute.execution.buffers import ExpertBuffers
 
         if context is None or context.transfer.native_planner is None:
             raise RuntimeError("Native dispatch requires a registered native host admission context")
         wrapper = backend._wrapper
         flat = hidden.view(-1, hidden.shape[-1])
-        inputs, ids, _, weights, outputs, batches, _ = KExpertsCPUBuffer.get_buffer(flat, backend.config.top_k)
-        slot = wrapper.layer_idx % KExpertsCPUBuffer.buffer_depth
+        inputs, ids, _, weights, outputs, batches, _ = ExpertBuffers.get_buffer(flat, backend.config.top_k)
+        slot = wrapper.layer_idx % ExpertBuffers.buffer_depth
         result = outputs[slot]
         if self._arm_host:
             from .mapped_combine import arm_graph_result
@@ -87,7 +87,7 @@ class NativePollWorker:
 
     def register_cpu_buffers(self, backend, context, ready, hostflag, inputs, ids, weights, result, batch,
                              *, variable_batch=False):
-        from kt_kernel import kt_kernel_ext
+        from cpu_moe_compute import _kernels
 
         wrapper = backend._wrapper
         if weights.dtype != torch.float32 or not ids.is_contiguous() or not context.mapping.is_contiguous():
@@ -106,7 +106,7 @@ class NativePollWorker:
         index = len(self.channels)
         row_count = (batch.data_ptr(),) if variable_batch else ()
         native = self.engine.add(
-            hostflag.data_ptr(), kt_kernel_ext.native_cpu_handle(wrapper.cpu_infer), task,
+            hostflag.data_ptr(), _kernels.native_cpu_handle(wrapper.cpu_infer), task,
             ids.data_ptr(), weights.data_ptr(), context.mapping.data_ptr(),
             int(ready.npu_event), int(context.ready.npu_event), ids.size(0), ids.size(1), backend.config.layer_idx,
             ids.element_size(), context.mapping.element_size(), context.transfer.native_planner, *row_count)
@@ -192,7 +192,7 @@ class EagerSubmission:
         if worker._arm_host:
             from .mapped_combine import arm_graph_result
 
-            # Non-negative slots belong to kt-kernel's graph buffer ring.
+            # Non-negative slots belong to cpu-moe-compute's graph buffer ring.
             self.result = arm_graph_result(worker.device, shape, -1 - len(worker.channels))
         else:
             self.result = torch.empty_like(self.inputs, pin_memory=True)

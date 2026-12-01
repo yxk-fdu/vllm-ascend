@@ -4,7 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <dlfcn.h>
-#include "kt_dispatch_api.h"
+#include "cpu_moe_dispatch_api.h"
 namespace py = pybind11;
 struct Task {
   std::atomic<unsigned> executed{0};
@@ -55,10 +55,10 @@ PYBIND11_MODULE(_native_dispatch_fixture, m) {
     return true;
   });
   m.def("api", [] {
-    static const KtDispatchApi api{1,
+    static const CpuMoeDispatchApi api{1,
       [](uintptr_t, uintptr_t fn, uintptr_t arg) { reinterpret_cast<void (*)(void*)>(fn)(reinterpret_cast<void*>(arg)); },
       [](uintptr_t) {}, [](int) -> uint64_t { return 1; }, [](uint64_t, int) {}, [](const char*) {}};
-    return py::capsule(const_cast<KtDispatchApi*>(&api));
+    return py::capsule(const_cast<CpuMoeDispatchApi*>(&api), kCpuMoeDispatchCapsule);
   });
   // Intentionally no gil_scoped_release/call_guard here.
   m.def("wait_holding_gil", [](py::capsule task, unsigned target) {

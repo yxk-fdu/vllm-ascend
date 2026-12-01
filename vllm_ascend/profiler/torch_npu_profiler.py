@@ -81,8 +81,8 @@ class TorchNPUProfilerWrapper(WorkerProfiler):
     def _set_cpu_moe_capture(enabled: bool, directory=None) -> None:
         # Optional kt backend: enable detailed native events only in a capture.
         with suppress(ImportError):
-            from kt_kernel import kt_kernel_ext
-            setter = getattr(kt_kernel_ext, "set_lifecycle_enabled", None)
+            from cpu_moe_compute import _kernels
+            setter = getattr(_kernels, "set_lifecycle_enabled", None)
             if setter is not None:
                 setter(enabled)
         with suppress(ImportError):

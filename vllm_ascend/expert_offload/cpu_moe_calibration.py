@@ -26,13 +26,13 @@ class CpuMoeCosts:
 
 
 def _measure_cpu(backend, expert_count):
-    from kt_kernel import kt_kernel_ext
+    from cpu_moe_compute import _kernels
 
     config = backend.config
     wrapper = backend._wrapper
     # A separate kernel owner can test two tokens even when serving capacity is one.
     # It borrows the live expert bytes and uses the same CPUInfer pool.
-    probe = kt_kernel_ext.moe.NZMOE(
+    probe = _kernels.moe.NZMOE(
         wrapper.cpu_infer.backend_, config.layer_idx, config.hidden_size,
         config.intermediate_size, config.top_k, 2, wrapper.moe.weight_pointers(),
     )
@@ -106,7 +106,7 @@ def calibrated_layer_costs(cache, backend, plan, transport, stream, device):
     if key in cache:
         return cache[key]
 
-    from .cpu_backend.kt_kernel_backend import _graph_capture_active
+    from .cpu_backend.expert_backend import _graph_capture_active
     if _graph_capture_active():
         raise RuntimeError(f"Warm up CPU MoE layer {config.layer_idx} before graph capture to measure its expert costs")
     costs = calibrate_cpu_moe(backend, plan, transport, stream, device)

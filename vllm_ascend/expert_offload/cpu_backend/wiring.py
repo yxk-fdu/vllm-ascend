@@ -10,7 +10,7 @@ from vllm_ascend.expert_offload.hybrid_executor import (
     get_hybrid_expert_executor,
 )
 
-from .kt_kernel_backend import KtKernelBackendConfig, KtKernelCPUExpertBackend
+from .expert_backend import CpuExpertConfig, CpuExpertBackend
 
 
 def model_layer_index(layer_name: str) -> int:
@@ -58,7 +58,7 @@ def maybe_attach_cpu_expert_backend(
     affinity = getattr(cpu_moe_config, "startup_affinity", None)
     if affinity is None:
         raise RuntimeError("Resolve CPU MoE affinity before attaching the CPU backend")
-    config = KtKernelBackendConfig(
+    config = CpuExpertConfig(
         layer_idx=model_layer_idx,
         num_experts=moe_config.num_logical_experts,
         top_k=moe_config.experts_per_token,
@@ -72,7 +72,7 @@ def maybe_attach_cpu_expert_backend(
         poll_cpu=affinity.poll_cpu,
         completion_cpu=affinity.completion_cpu,
     )
-    backend = KtKernelCPUExpertBackend(config, native_weights=native_weights)
+    backend = CpuExpertBackend(config, native_weights=native_weights)
     # Both sides take the model layer index: submit() cross-checks the index it
     # is handed against config.layer_idx and raises on a mismatch.
     attach_hybrid_expert_executor(routed_experts, backend, model_layer_idx)
@@ -105,7 +105,7 @@ def finalize_deferred_cpu_backends(manager):
     if not getattr(manager, "_nz_cpu_layout_ready", False):
         raise RuntimeError("NZ CPU cannot attach before physical weight conversion")
 
-    from kt_kernel.utils.nz_mxfp4 import NZWeights
+    from cpu_moe_compute.execution.nz_experts import NZWeights
 
     for kwargs in pending:
         layer_idx = manager.moe_layers.index(kwargs["routed_experts"])

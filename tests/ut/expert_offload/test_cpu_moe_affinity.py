@@ -12,8 +12,8 @@ def topology(monkeypatch):
     available = {20, 21, 22, 23, 24, 25, 30, 31, 32}
     nodes = {2: [20, 21, 23, 24, 25], 4: [30, 31, 32]}
     inventory = Mock(side_effect=lambda ids: [[cpu for cpu in nodes[node] if cpu in available] for node in ids])
-    module = SimpleNamespace(kt_kernel_ext=SimpleNamespace(available_worker_pool_cpus=inventory))
-    monkeypatch.setitem(sys.modules, "kt_kernel", module)
+    module = SimpleNamespace(_kernels=SimpleNamespace(available_worker_pool_cpus=inventory))
+    monkeypatch.setitem(sys.modules, "cpu_moe_compute", module)
     monkeypatch.setattr(cpu_affinity.os, "sched_getaffinity", lambda _: available.copy(), raising=False)
     for name in ("KT_MOE_POLL_CPU", "KT_MOE_COMPLETION_CPU"):
         monkeypatch.delenv(name, raising=False)

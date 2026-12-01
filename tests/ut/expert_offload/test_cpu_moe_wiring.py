@@ -130,7 +130,7 @@ def test_wiring_checks_verify_capacity_before_backend_creation(cpu_config_class,
         created.append(config)
         return SimpleNamespace(max_num_tokens=config.max_num_tokens, submit=lambda **_: None)
 
-    monkeypatch.setattr(wiring, "KtKernelCPUExpertBackend", factory)
+    monkeypatch.setattr(wiring, "CpuExpertBackend", factory)
     cfg = cpu_config_class(
         {"enabled": True, "max_num_tokens": capacity}
     )
